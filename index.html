@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Father Pike AR</title>
+<style>
+/*
+VOICE: quiet, moody, a stage door before the show
+IDEA: the back of a playing card, you flip it to begin
+PICTURE: the live camera with Pike standing on the King
+COLOUR and TYPE: tide-dark #0d1a1f, bone #efe6d2, card red #d8402f; Cinzel + Inter
+LAYOUT: full-screen camera, one start card, small action bar at the bottom
+*/
+@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@600&family=Inter:wght@400;600&display=swap');
+:root{--bg:#0d1a1f;--ink:#efe6d2;--red:#d8402f;--mute:#9fb0ad}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#000;color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow:hidden}
+#ar{position:fixed;inset:0}
+#intro{position:fixed;inset:0;z-index:10;display:grid;place-items:center;padding:24px;background:radial-gradient(120% 80% at 50% 20%,#1d3a40,var(--bg) 70%)}
+.card{width:min(340px,100%);text-align:center}
+.card img{width:150px;aspect-ratio:714/1000;object-fit:cover;border-radius:10px;box-shadow:0 18px 40px #0009;transform:rotate(-4deg);margin-bottom:22px}
+h1{font:600 34px/1.05 Cinzel,serif;margin:0 0 10px;letter-spacing:.02em}
+p{margin:0 0 20px;color:var(--mute)}
+button{font:600 17px Inter,sans-serif;border:0;border-radius:999px;padding:14px 28px;min-height:48px;background:var(--red);color:#fff;cursor:pointer}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+button:disabled{opacity:.6}
+#status{min-height:1.5em;margin-top:14px;font-size:14px;color:var(--mute)}
+#bar{position:fixed;left:0;right:0;bottom:0;z-index:5;display:none;gap:8px;justify-content:center;flex-wrap:wrap;padding:12px 12px max(14px,env(safe-area-inset-bottom));background:linear-gradient(transparent,#000a)}
+#bar button{padding:10px 16px;min-height:44px;font-size:15px;background:#0d1a1fcc;border:1px solid #efe6d255;backdrop-filter:blur(6px)}
+#bar button.on{background:var(--red);border-color:var(--red)}
+#hint{position:fixed;top:max(16px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:5;display:none;background:#0d1a1fcc;padding:8px 16px;border-radius:999px;font-size:14px;white-space:nowrap}
+</style>
+</head>
+<body>
+<div id="ar"></div>
+<div id="hint">Point your camera at the King card</div>
+<div id="intro"><div class="card">
+  <img src="card.jpg" alt="The King card with the Viking and ravens">
+  <h1>Father Pike</h1>
+  <p>Lay the King card flat, tap start, and point your camera at it.</p>
+  <button id="go">Start camera</button>
+  <div id="status" role="status"></div>
+</div></div>
+<div id="bar"></div>
+
+<script type="importmap">
+{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MindARThree } from './vendor/mindar-image-three.prod.js';
+{
+const $ = (id) => document.getElementById(id);
+const status = (t) => { $('status').textContent = t; };
+const HEIGHT = 1.15;          // Pike's height, in card widths
+const ONCE = ['punch', 'kick', 'jump', 'react'];
+const LABELS = { idle: 'Idle', walk: 'Walk', punch: 'Punch', kick: 'Kick', jump: 'Jump', react: 'Hit' };
+
+async function loadPike() {
+  const res = await fetch('models/pike.glb');
+  const total = +res.headers.get('content-length') || 3053364;
+  const reader = res.body.getReader(); const parts = []; let got = 0;
+  for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; status('Loading Father Pike… ' + Math.min(99, Math.round(got / total * 100)) + '%'); }
+  const buf = await new Blob(parts).arrayBuffer();
+  const [gltf, tex] = await Promise.all([new GLTFLoader().parseAsync(buf, ''), new THREE.TextureLoader().loadAsync('models/pike_basecolor.jpg')]);
+  tex.encoding = THREE.sRGBEncoding; tex.flipY = true;
+  const root = gltf.scene;
+  root.traverse(o => { if (o.isSkinnedMesh || o.isMesh) { if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals(); o.material = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 }); o.frustumCulled = false; } });
+  const fix = new THREE.Group(); fix.add(root); fix.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(fix), s = HEIGHT / (box.max.y - box.min.y), c = box.getCenter(new THREE.Vector3());
+  fix.scale.setScalar(s); fix.position.set(-c.x * s, -box.min.y * s, -c.z * s);
+  return { fix, root, clips: gltf.animations };
+}
+
+async function start() {
+  $('go').disabled = true;
+  try {
+    const pike = await loadPike();
+    status('Starting camera…');
+    const mindar = new MindARThree({ container: $('ar'), imageTargetSrc: 'card.mind', uiLoading: 'no', uiScanning: 'no', uiError: 'no', filterMinCF: 0.0001, filterBeta: 0.001 });
+    const { renderer, scene, camera } = mindar;
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    scene.add(new THREE.HemisphereLight(0xfff4e0, 0x223033, 1.1));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.2); sun.position.set(0.5, 1, 2); scene.add(sun);
+
+    const anchor = mindar.addAnchor(0);
+    const stage = new THREE.Group(); stage.rotation.x = Math.PI / 2; anchor.group.add(stage);   // card plane -> floor
+    const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.28, 32), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false }));
+    shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.002; shadow.scale.y = 0.7; stage.add(shadow);
+    stage.add(pike.fix);
+
+    const mixer = new THREE.AnimationMixer(pike.root), act = {};
+    for (const clip of pike.clips) { const a = mixer.clipAction(clip); if (ONCE.includes(clip.name)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; } act[clip.name] = a; }
+    let cur = null;
+    const play = (name) => {
+      const next = act[name]; if (!next) return;
+      next.reset().setEffectiveWeight(1).play(); if (cur && cur !== next) cur.crossFadeTo(next, 0.25, false);
+      cur = next; document.querySelectorAll('#bar button').forEach(b => b.classList.toggle('on', b.dataset.a === name));
+    };
+    mixer.addEventListener('finished', (e) => { if (ONCE.includes(e.action.getClip().name)) play('idle'); });
+
+    const names = Object.keys(LABELS).filter(n => act[n]);
+    $('bar').innerHTML = names.map(n => `<button data-a="${n}">${LABELS[n]}</button>`).join('');
+    $('bar').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) play(b.dataset.a); });
+
+    anchor.onTargetFound = () => { $('hint').style.display = 'none'; play('jump'); };
+    anchor.onTargetLost = () => { $('hint').style.display = 'block'; };
+
+    await mindar.start();
+    $('intro').remove(); $('bar').style.display = 'flex'; $('hint').style.display = 'block';
+    play('idle');
+    const clock = new THREE.Clock();
+    renderer.setAnimationLoop(() => { mixer.update(clock.getDelta()); renderer.render(scene, camera); });
+  } catch (err) {
+    console.error(err);
+    status(err && err.name === 'NotAllowedError' ? 'Camera access was blocked. Allow it in your browser settings and try again.' : 'Something went wrong: ' + (err && err.message || err));
+    $('go').disabled = false;
+  }
+}
+$('go').addEventListener('click', start);
+}
+</script>
+</body>
+</html>
