@@ -18,4 +18,6 @@ Live page: https://jamesprier.github.io/DoT-ar-card/
 - `card.mind`: all 21 views compiled into one MindAR target file, in the order pike, mason, hinewai; the page converts whichever view it sees back into the card's true pose
 - `models/`: fighters from the Dawn of Tides repo (Pike's texture uses flipY = true, the others false)
 
+Fight lane: the cards lie still on one table, so each card's centre is learned (slowly, while both are seen) in the other card's frame and kept flat on its plane. The arena and the drawn lane are rebuilt every frame from whichever card is visible, so the fighters stay on the line between the cards. The camera is asked for 1280x720 so small, distant cards keep enough detail to track (patched in `vendor/mindar-image-three.prod.js`).
+
 Stability: each card's pose is filtered in world space using the phone's motion sensors (cards are assumed flat on a table, so only position and heading are tracked), and a fighter stays in place when its card drops out of view.

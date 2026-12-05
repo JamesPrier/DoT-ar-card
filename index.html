@@ -224,6 +224,25 @@ function standFrame(M, toward, out) {
   return len / s;      // distance to `toward`, in card widths
 }
 
+// the fight lane drawn on the table: a strip from the player's card to the computer's
+function makeLane() {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 256; const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 64, 0);
+  gr.addColorStop(0, 'rgba(233,196,106,0)'); gr.addColorStop(0.12, 'rgba(233,196,106,.95)'); gr.addColorStop(0.2, 'rgba(13,26,31,.55)');
+  gr.addColorStop(0.8, 'rgba(13,26,31,.55)'); gr.addColorStop(0.88, 'rgba(233,196,106,.95)'); gr.addColorStop(1, 'rgba(233,196,106,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 256);
+  g.fillStyle = 'rgba(239,230,210,.85)'; g.fillRect(29, 20, 6, 110);          // centre dash
+  const tex = new THREE.CanvasTexture(c); tex.wrapT = THREE.RepeatWrapping; tex.encoding = THREE.sRGBEncoding;
+  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  const geo = new THREE.PlaneGeometry(1, 1); geo.rotateX(-Math.PI / 2); geo.rotateY(Math.PI / 2); geo.translate(0.5, 0, 0);   // x 0..1 along the lane, flat on y=0
+  const strip = new THREE.Mesh(geo, mat); strip.renderOrder = -1;
+  const ringGeo = new THREE.RingGeometry(0.3, 0.36, 48); ringGeo.rotateX(-Math.PI / 2);
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0xe9c46a, transparent: true, opacity: 0.9, depthWrite: false });
+  const r0 = new THREE.Mesh(ringGeo, ringMat), r1 = new THREE.Mesh(ringGeo, ringMat);
+  const grp = new THREE.Group(); grp.add(strip, r0, r1); grp.position.y = 0.004;
+  return { grp, set(L, ok, t) { strip.scale.set(L, 1, 0.42); tex.repeat.set(1, L * 2); tex.offset.y = -t * 0.6; r1.position.x = L; const col = ok ? 0xe9c46a : 0xd8402f; ringMat.color.setHex(col); mat.color.setHex(ok ? 0xffffff : 0xff8a7a); } };
+}
+
 // ---------- the app ----------
 async function start() {
   $('go').disabled = true;
@@ -251,6 +270,8 @@ async function start() {
     }
     let order = [];          // card ids in the order they were first found: [player, computer]
     let fight = null;        // fight state once the arena is made
+    const rel = { have: false, ab: new THREE.Vector3(), ba: new THREE.Vector3() };   // each card's centre in the other card's frame
+    const lane = makeLane(); lane.grp.visible = false;
 
     // ---------- animation ----------
     function play(f, name, fade = 0.2) {
@@ -309,7 +330,7 @@ async function start() {
     addEventListener('keyup', (e) => { if (e.key === 'ArrowLeft') held.L = false; if (e.key === 'ArrowRight') held.R = false; });
     $('reset').addEventListener('click', () => {
       for (const id of ORDER) { F[id].tracker.reset(); F[id].frame.visible = false; F[id].holder.rotation.set(0, 0, 0); F[id].hp = 100; F[id].state = 'idle'; }
-      order = []; endFight(); $('bar').innerHTML = '';
+      order = []; rel.have = false; lane.grp.visible = false; endFight(); $('bar').innerHTML = '';
     });
     $('again').addEventListener('click', () => { if (fight) beginFight(); });
 
@@ -351,7 +372,7 @@ async function start() {
           if (ai.t <= 0) { ai.t = 0.25; ai.mode = dist > 0.72 * HEIGHT ? 'close' : (ai.cd <= 0 ? 'attack' : (Math.random() < 0.25 ? 'retreat' : 'wait')); if (a.state === 'attack' && Math.random() < 0.3) ai.mode = 'retreat'; }
           if (ai.mode === 'close') { b.x -= 0.75 * HEIGHT * dt; b.state = 'walk'; play(b, 'walk'); }
           else if (ai.mode === 'retreat') { b.x += 0.55 * HEIGHT * dt; b.state = 'back'; play(b, 'back'); }
-          else if (ai.mode === 'attack') { act(b, Math.random() < 0.55 ? 'punch' : 'kick'); ai.cd = 0.7 + Math.random() * 0.9; ai.mode = 'wait'; }
+          else if (ai.mode === 'attack') { act(b, Math.random() < 0.55 ? 'punch' : 'kick'); ai.cd = 1.0 + Math.random() * 1.0; ai.mode = 'wait'; }
           else if (b.state !== 'idle') { b.state = 'idle'; play(b, 'idle'); }
         }
         // attacks land in their active window
@@ -396,19 +417,41 @@ async function start() {
       // 2. place the fighters
       let msg = '';
       if (A && B && A.rig && B.rig) {
-        const L = standFrame(A.M, new THREE.Vector3().setFromMatrixPosition(B.M), A.frame.matrix);
+        // the two cards lie still on the same table, so where B sits relative to A barely changes:
+        // learn it slowly while both are seen, keep it flat on A's plane, and rebuild the arena from whichever card is seen
+        const invA = new THREE.Matrix4().copy(A.M).invert(), invB = new THREE.Matrix4().copy(B.M).invert();
+        const pAc = new THREE.Vector3().setFromMatrixPosition(A.M), pBc = new THREE.Vector3().setFromMatrixPosition(B.M);
+        const relAB = pBc.clone().applyMatrix4(invA), relBA = pAc.clone().applyMatrix4(invB); relAB.z = 0; relBA.z = 0;
+        const both = A.seen && B.seen;
+        if (!rel.have) { rel.ab.copy(relAB); rel.ba.copy(relBA); rel.have = true; }
+        else if (both) { const k = fight ? 0.04 : 0.15; rel.ab.lerp(relAB, k); rel.ba.lerp(relBA, k); }
+        let base = A, pB;
+        if (!A.seen && B.seen) { base = B; }
+        if (base === A) { pB = rel.ab.clone().applyMatrix4(A.M); }
+        const pA = base === A ? pAc : rel.ba.clone().applyMatrix4(B.M);
+        if (base === B) pB = pBc;
+        // arena frame: origin on the player's card, x straight to the computer's card, y up out of the table
+        const up = new THREE.Vector3().setFromMatrixColumn(base.M, 2).normalize();
+        const sA = new THREE.Vector3().setFromMatrixColumn(base.M, 0).length();
+        const d = pB.clone().sub(pA); d.sub(up.clone().multiplyScalar(d.dot(up)));
+        const L = d.length() / sA; d.normalize();
+        const z = new THREE.Vector3().crossVectors(d, up);
+        A.frame.matrix.makeBasis(d.clone().multiplyScalar(sA), up.clone().multiplyScalar(sA), z.multiplyScalar(sA)).setPosition(pA);
+        B.frame.matrix.copy(A.frame.matrix);
+        lane.grp.parent !== A.frame && A.frame.add(lane.grp);
+        lane.grp.visible = true;
         if (!fight && L >= ARENA_MIN) { fight = { L }; beginFight(); }
         if (fight) {
-          B.frame.matrix.copy(A.frame.matrix);                // both stand in the arena frame, which starts on the player's card
           fight.L = Math.max(L, ARENA_MIN * 0.6); stepFight(dt);
           A.holder.position.x = A.x; B.holder.position.x = B.x; A.holder.rotation.y = Math.PI / 2; B.holder.rotation.y = -Math.PI / 2;
         } else {
-          standFrame(B.M, new THREE.Vector3().setFromMatrixPosition(A.M), B.frame.matrix);
-          A.holder.position.x = B.holder.position.x = 0; A.holder.rotation.y = Math.PI / 2 + A.turn; B.holder.rotation.y = Math.PI / 2;
+          A.holder.position.x = 0; B.holder.position.x = L; A.holder.rotation.y = Math.PI / 2 + A.turn; B.holder.rotation.y = -Math.PI / 2;
           msg = 'Move the cards further apart to make the arena (' + (L / HEIGHT).toFixed(1) + ' of ' + (ARENA_MIN / HEIGHT).toFixed(0) + ' fighter heights)';
         }
+        lane.set(fight ? fight.L : L, !!fight || L >= ARENA_MIN, now / 1000);
       } else if (A && A.rig) {
         standFrame(A.M, null, A.frame.matrix); A.holder.position.x = 0; A.holder.rotation.y = Math.PI / 2 + A.turn;
+        lane.grp.visible = false;
       }
       for (const id of order.slice(2)) { const f = F[id]; if (f.rig) { standFrame(f.M, null, f.frame.matrix); f.holder.rotation.y = Math.PI / 2; } }
       for (const id of ORDER) { const f = F[id]; f.frame.visible = !!(f.rig && f.tracker.st.have); f.frame.matrixWorldNeedsUpdate = true; if (f.rig) f.rig.mixer.update(dt); }
