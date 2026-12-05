@@ -38,7 +38,7 @@ button:disabled{opacity:.6}
 <div id="intro"><div class="card">
   <img src="card.jpg" alt="The King card with the Viking and ravens">
   <h1>Father Pike</h1>
-  <p>Lay the King card flat, tap start, and point your camera at it.</p>
+  <p>Lay the King card flat, tap start, and point your camera at it. Find him from above first, then lower the phone for a side-on view.</p>
   <button id="go">Start camera</button>
   <div id="status" role="status"></div>
 </div></div>
@@ -54,7 +54,7 @@ import { MindARThree } from './vendor/mindar-image-three.prod.js';
 {
 const $ = (id) => document.getElementById(id);
 const status = (t) => { $('status').textContent = t; };
-const HEIGHT = 1.15;          // Pike's height, in card widths
+const HEIGHT = 1.0;           // Pike's height, in card widths
 const ONCE = ['punch', 'kick', 'jump', 'react'];
 const LABELS = { idle: 'Idle', walk: 'Walk', punch: 'Punch', kick: 'Kick', jump: 'Jump', react: 'Hit' };
 
@@ -74,22 +74,118 @@ async function loadPike() {
   return { fix, root, clips: gltf.animations };
 }
 
+// ---- phone orientation: camera frame -> world frame (z up), from deviceorientation ----
+const sensor = { q: null, ok: false };
+const AX = new THREE.Vector3(1, 0, 0), AY = new THREE.Vector3(0, 1, 0), AZ = new THREE.Vector3(0, 0, 1), D2R = Math.PI / 180;
+function onOrient(e) {
+  if (e.beta == null) return;
+  const ang = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+  const q = new THREE.Quaternion().setFromAxisAngle(AZ, (e.alpha || 0) * D2R)
+    .multiply(new THREE.Quaternion().setFromAxisAngle(AX, e.beta * D2R))
+    .multiply(new THREE.Quaternion().setFromAxisAngle(AY, (e.gamma || 0) * D2R))
+    .multiply(new THREE.Quaternion().setFromAxisAngle(AZ, -ang * D2R));
+  sensor.q = q; sensor.ok = true;
+}
+function askSensors() {   // must run inside the tap, before any await (iOS)
+  try {
+    const D = window.DeviceOrientationEvent;
+    if (D && typeof D.requestPermission === 'function') return D.requestPermission().then(r => { if (r === 'granted') addEventListener('deviceorientation', onOrient); }).catch(() => {});
+    addEventListener('deviceorientation', onOrient);
+  } catch (e) {}
+  return Promise.resolve();
+}
+
+// ---- pose filter: the card lies still on a table, so in world space it only has a position and a heading ----
+function makeTracker() {
+  const st = { have: false, s: 1, p: new THREE.Vector3(), yaw: 0, q: new THREE.Quaternion(), lastSeen: 0, jumps: 0 };
+  const m = new THREE.Matrix4(), pc = new THREE.Vector3(), qc = new THREE.Quaternion(), sc = new THREE.Vector3();
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  return {
+    st,
+    // raw: the card's matrix in camera space from MindAR. dq: camera -> world, or null without sensors
+    update(raw, dq, now) {
+      raw.decompose(pc, qc, sc);
+      if (dq) {
+        const pw = pc.clone().applyQuaternion(dq);
+        const y = AY.clone().applyQuaternion(qc).applyQuaternion(dq);        // card's "up the card" axis, in world
+        const n = AZ.clone().applyQuaternion(qc).applyQuaternion(dq);        // card normal, in world
+        if (Math.abs(n.z) < 0.5) return;                                      // pose says the card is standing up: a bad solve
+        const yaw = Math.atan2(-y.x, y.y);
+        if (!st.have) { st.p.copy(pw); st.yaw = yaw; st.s = sc.x; st.have = true; }
+        else {
+          const jump = pw.distanceTo(st.p) / st.s;
+          if (jump > 0.6 && st.jumps < 4 && now - st.lastSeen < 500) { st.jumps++; return; }   // ignore single-frame spikes
+          st.jumps = 0;
+          const k = jump > 0.6 ? 1 : 0.18;
+          st.p.lerp(pw, k); st.s += (sc.x - st.s) * k; st.yaw += wrap(yaw - st.yaw) * (jump > 0.6 ? 1 : 0.12);
+        }
+      } else {
+        if (!st.have) { st.p.copy(pc); st.q.copy(qc); st.s = sc.x; st.have = true; }
+        else { st.p.lerp(pc, 0.3); st.q.slerp(qc, 0.25); st.s += (sc.x - st.s) * 0.3; }
+      }
+      st.lastSeen = now;
+    },
+    // where to draw the card now, in camera space
+    matrix(dq, out) {
+      if (dq) {
+        const qw = new THREE.Quaternion().setFromAxisAngle(AZ, st.yaw), inv = dq.clone().invert();
+        return out.compose(st.p.clone().applyQuaternion(inv), inv.multiply(qw), new THREE.Vector3(st.s, st.s, st.s));
+      }
+      return out.compose(st.p, st.q, new THREE.Vector3(st.s, st.s, st.s));
+    }
+  };
+}
+
+// keep moves on the spot: damp sideways and forward hip travel, keep the up and down
+function inPlace(clips) {
+  for (const clip of clips) for (const t of clip.tracks) {
+    if (!/Hips\.position$/.test(t.name)) continue;
+    const v = t.values, x0 = v[0], z0 = v[2];
+    for (let i = 0; i < v.length; i += 3) { v[i] = x0 + (v[i] - x0) * 0.2; v[i + 2] = z0 + (v[i + 2] - z0) * 0.2; }
+  }
+}
+
+// MindAR finds the card through any of its views: the flat card or a pre-foreshortened low-angle copy.
+// A view's pose is for its own (warped) image; W maps card-local (x,y) to view-local (x,y). Turn it back into the card's pose.
+function cardPose(Mk, W, P, out) {
+  const N = new THREE.Matrix4().multiplyMatrices(P, Mk).elements;            // column-major
+  const e = (r, c) => N[c * 4 + r];
+  const Gk = new THREE.Matrix3().set(e(0,0), e(0,1), e(0,3), e(1,0), e(1,1), e(1,3), e(3,0), e(3,1), e(3,3));
+  const Wm = new THREE.Matrix3().set(...W[0], ...W[1], ...W[2]);
+  const G = Gk.multiply(Wm);
+  const p = P.elements, A = new THREE.Matrix3().set(p[0], p[4], p[8], 0, p[5], p[9], 0, 0, p[11]);
+  const B = A.invert().multiply(G).elements;                                  // column-major 3x3: r1*s, r2*s, t (up to scale)
+  const c1 = new THREE.Vector3(B[0], B[1], B[2]), c2 = new THREE.Vector3(B[3], B[4], B[5]), t = new THREE.Vector3(B[6], B[7], B[8]);
+  let lam = 2 / (c1.length() + c2.length()); if (t.z * lam > 0) lam = -lam;    // card in front of the camera (-z)
+  c1.multiplyScalar(lam); c2.multiplyScalar(lam); t.multiplyScalar(lam);
+  const r1 = c1.clone().normalize(), r2 = c2.clone().sub(r1.clone().multiplyScalar(c2.dot(r1))).normalize(), r3 = new THREE.Vector3().crossVectors(r1, r2);
+  const s = new THREE.Vector3().setFromMatrixColumn(Mk, 0).length();         // keep MindAR's units
+  t.multiplyScalar(s);
+  return out.set(r1.x * s, r2.x * s, r3.x * s, t.x, r1.y * s, r2.y * s, r3.y * s, t.y, r1.z * s, r2.z * s, r3.z * s, t.z, 0, 0, 0, 1);
+}
+
 async function start() {
   $('go').disabled = true;
+  const sensorsAsked = askSensors();
   try {
     const pike = await loadPike();
+    inPlace(pike.clips);
+    await sensorsAsked;
     status('Starting camera…');
-    const mindar = new MindARThree({ container: $('ar'), imageTargetSrc: 'card.mind', uiLoading: 'no', uiScanning: 'no', uiError: 'no', filterMinCF: 0.0001, filterBeta: 0.001 });
+    const mindar = new MindARThree({ container: $('ar'), imageTargetSrc: 'card.mind', maxTrack: 1, uiLoading: 'no', uiScanning: 'no', uiError: 'no', missTolerance: 8, warmupTolerance: 3 });
     const { renderer, scene, camera } = mindar;
     renderer.outputEncoding = THREE.sRGBEncoding;
     scene.add(new THREE.HemisphereLight(0xfff4e0, 0x223033, 1.1));
     const sun = new THREE.DirectionalLight(0xffffff, 1.2); sun.position.set(0.5, 1, 2); scene.add(sun);
 
-    const anchor = mindar.addAnchor(0);
-    const stage = new THREE.Group(); stage.rotation.x = Math.PI / 2; anchor.group.add(stage);   // card plane -> floor
+    const views = await (await fetch('targets/views.json')).json();
+    const anchors = views.map((v, i) => mindar.addAnchor(i));   // MindAR's raw poses; we only read them
+    const card = new THREE.Group(); card.matrixAutoUpdate = false; card.visible = false; scene.add(card);
+    const stage = new THREE.Group(); stage.rotation.x = Math.PI / 2; card.add(stage);   // card plane -> floor
+    const turn = new THREE.Group(); stage.add(turn);
     const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.28, 32), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false }));
-    shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.002; shadow.scale.y = 0.7; stage.add(shadow);
-    stage.add(pike.fix);
+    shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.002; shadow.scale.y = 0.7; turn.add(shadow);
+    turn.add(pike.fix);
 
     const mixer = new THREE.AnimationMixer(pike.root), act = {};
     for (const clip of pike.clips) { const a = mixer.clipAction(clip); if (ONCE.includes(clip.name)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; } act[clip.name] = a; }
@@ -97,22 +193,41 @@ async function start() {
     const play = (name) => {
       const next = act[name]; if (!next) return;
       next.reset().setEffectiveWeight(1).play(); if (cur && cur !== next) cur.crossFadeTo(next, 0.25, false);
-      cur = next; document.querySelectorAll('#bar button').forEach(b => b.classList.toggle('on', b.dataset.a === name));
+      cur = next; document.querySelectorAll('#bar button[data-a]').forEach(b => b.classList.toggle('on', b.dataset.a === name));
     };
     mixer.addEventListener('finished', (e) => { if (ONCE.includes(e.action.getClip().name)) play('idle'); });
 
     const names = Object.keys(LABELS).filter(n => act[n]);
-    $('bar').innerHTML = names.map(n => `<button data-a="${n}">${LABELS[n]}</button>`).join('');
-    $('bar').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) play(b.dataset.a); });
+    $('bar').innerHTML = names.map(n => `<button data-a="${n}">${LABELS[n]}</button>`).join('') + '<button id="turn" aria-label="Turn Father Pike">Turn ↻</button>';
+    $('bar').addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.id === 'turn') { turn.rotation.y += Math.PI / 2; return; }
+      play(b.dataset.a);
+    });
 
-    anchor.onTargetFound = () => { $('hint').style.display = 'none'; play('jump'); };
-    anchor.onTargetLost = () => { $('hint').style.display = 'block'; };
+    const tracker = makeTracker();
+    let seen = false, first = true;
+    const raw = new THREE.Matrix4();
 
     await mindar.start();
     $('intro').remove(); $('bar').style.display = 'flex'; $('hint').style.display = 'block';
     play('idle');
-    const clock = new THREE.Clock();
-    renderer.setAnimationLoop(() => { mixer.update(clock.getDelta()); renderer.render(scene, camera); });
+    window.__ar = { tracker, sensor, card };
+    const clock = new THREE.Clock(), tmp = new THREE.Matrix4();
+    renderer.setAnimationLoop(() => {
+      const now = performance.now(), dq = sensor.ok ? sensor.q : null;
+      const k = anchors.findIndex(a => a.group.visible); seen = k >= 0;
+      if (seen) { cardPose(anchors[k].group.matrix, views[k].W, camera.projectionMatrix, raw); tracker.update(raw, dq, now); window.__ar.view = views[k].name; }
+      if (tracker.st.have) {
+        card.matrix.copy(tracker.matrix(dq, tmp)); card.matrixWorldNeedsUpdate = true; card.visible = true;
+        if (first) { first = false; play('jump'); }
+      }
+      // hint only when there is no Pike yet, or the card has been out of view a while
+      const lostFor = now - tracker.st.lastSeen;
+      $('hint').textContent = tracker.st.have ? 'Card out of view: Pike is held in place' : 'Point your camera at the King card';
+      $('hint').style.display = (!tracker.st.have || (!seen && lostFor > 1500)) ? 'block' : 'none';
+      mixer.update(clock.getDelta()); renderer.render(scene, camera);
+    });
   } catch (err) {
     console.error(err);
     status(err && err.name === 'NotAllowedError' ? 'Camera access was blocked. Allow it in your browser settings and try again.' : 'Something went wrong: ' + (err && err.message || err));
