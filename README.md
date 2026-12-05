@@ -2,7 +2,7 @@
 
 Point a phone at the King card (Viking with ravens) and Father Pike appears standing on it.
 
-Live page: https://jamesprier.github.io/dot-ar-card/
+Live page: https://jamesprier.github.io/DoT-ar-card/
 
 - `index.html`: the AR page (MindAR image tracking + three.js, all vendored in `vendor/`)
 - `card.jpg`: the flattened card photo used as the tracking image
