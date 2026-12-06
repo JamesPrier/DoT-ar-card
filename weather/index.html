@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hutt & Wellington 48h</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef3f7,#0b1620);--card:light-dark(#fff,#13222f);--ink:light-dark(#10202c,#e8f0f6);--mute:light-dark(#5b6b78,#93a6b5);--line:light-dark(#dbe4eb,#22364a);--sea:#0a3d62;--sun:#f6b31b;--rain:#2f8be0;--temp:#e8572a;--gust:light-dark(#7a8a97,#8aa0b2)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Inter,system-ui,sans-serif;overflow-x:clip}
+header{background:var(--sea);color:#fff;padding:18px max(4vw,14px) 16px}
+h1{font:700 clamp(24px,5vw,34px)/1.05 "Inter Tight",Inter,sans-serif;margin:0 0 4px}
+header p{margin:0;color:#bcd6ea;font-size:13px}
+main{max-width:1240px;margin:0 auto;padding:14px max(3vw,10px) 40px;display:grid;gap:14px}
+.card{background:var(--card);border-radius:14px;padding:14px 0 10px;box-shadow:0 1px 2px #0002}
+.head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:0 14px 8px;flex-wrap:wrap}
+h2{font:700 20px/1.1 "Inter Tight",Inter,sans-serif;margin:0}
+.now{font-size:13px;color:var(--mute)}.now b{color:var(--ink);font-size:16px}
+.scroll{overflow-x:auto;scroll-behavior:smooth;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
+.track{position:relative}
+.track svg{position:absolute;left:0;top:0;pointer-events:none}
+.cols{display:flex}
+.col{flex:none;width:58px;text-align:center;font-size:12px;border-left:1px solid transparent;padding-bottom:6px}
+.col.day{border-left-color:var(--line)}
+.t{color:var(--mute);height:16px;white-space:nowrap}.col.day .t{color:var(--ink);font-weight:600}
+.ic{height:34px;display:grid;place-items:center}
+.sp{height:92px}
+.tv{font-weight:600;font-size:13px}
+.rb{height:34px;display:flex;align-items:flex-end;justify-content:center}
+.rb i{display:block;width:22px;background:var(--rain);border-radius:3px 3px 0 0;min-height:0}
+.mm{height:15px;color:var(--rain);font-size:11px}
+.pp{height:15px;color:var(--mute);font-size:11px}
+.wd{height:22px;display:grid;place-items:center}
+.ws{font-size:12px;font-weight:500}.wg{font-size:11px;color:var(--gust)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;padding:6px 14px 0;font-size:12px;color:var(--mute)}
+.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px;background:var(--c)}
+.bar{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:0 14px;flex-wrap:wrap}
+button{font:600 14px Inter,sans-serif;min-height:40px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button:focus-visible{outline:3px solid var(--rain);outline-offset:2px}
+label{font-size:13px;color:var(--mute);display:flex;gap:6px;align-items:center}
+.maps .frame{margin:10px 14px 0;background:#000;border-radius:10px;overflow:hidden;aspect-ratio:1/1;display:grid;place-items:center;max-height:78vh}
+.maps img{width:100%;height:100%;object-fit:contain;display:block}
+.steps{display:flex;gap:6px;padding:10px 14px 4px;overflow-x:auto}
+.steps button{flex:none;min-width:64px;font-size:12px;padding:0 8px;line-height:1.15}
+.steps button[aria-pressed=true]{background:var(--sea);color:#fff;border-color:var(--sea)}
+input[type=range]{width:100%;margin:6px 0 0;accent-color:var(--sea)}
+.rng{padding:0 14px}
+.note{font-size:12px;color:var(--mute);padding:6px 14px 0}
+.note a,footer a{color:var(--rain)}
+.err{padding:20px 14px;color:var(--temp)}
+footer{font-size:12px;color:var(--mute);text-align:center;padding:0 14px 30px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Lower Hutt &amp; Wellington: next 48 hours</h1>
+  <p id="upd">Loading forecasts…</p>
+</header>
+<main>
+  <section class="card" id="c-hutt"><div class="head"><h2>Lower Hutt</h2><div class="now"></div></div><div class="scroll"><div class="err">Loading…</div></div></section>
+  <section class="card" id="c-wgtn"><div class="head"><h2>Wellington</h2><div class="now"></div></div><div class="scroll"><div class="err">Loading…</div></div></section>
+  <div class="bar" style="padding:0">
+    <label><input type="checkbox" id="sync" checked> Scroll both together</label>
+    <div class="legend" style="padding:0"><span style="--c:var(--temp)">Temp °C</span><span style="--c:var(--rain)">Rain mm/h</span><span style="--c:var(--gust)">Wind / gust km/h</span></div>
+  </div>
+
+  <section class="card maps">
+    <div class="head"><h2>North Island rain forecast</h2><div class="now" id="run">Finding latest model run…</div></div>
+    <div class="bar">
+      <button id="prev" aria-label="Previous map">‹ Prev</button>
+      <button id="play">▶ Play</button>
+      <button id="next" aria-label="Next map">Next ›</button>
+    </div>
+    <div class="frame"><img id="map" alt="North Island rain forecast map"></div>
+    <div class="rng"><input type="range" id="rng" min="0" max="7" value="0" aria-label="Map time"></div>
+    <div class="steps" id="steps"></div>
+    <p class="note">Maps: <a href="https://www.metvuw.com/forecast/forecast.php?type=rain&region=nzni&noofdays=7">MetVUW</a>, 6-hourly rain and pressure, first 48 h of the latest run. Tap a time or use the arrow keys.</p>
+  </section>
+</main>
+<footer>Hourly data from Open-Meteo (live, refreshes when you open the page). Official forecasts: <a href="https://www.metservice.com/towns-cities/regions/wellington/locations/lower-hutt">MetService Lower Hutt</a> · <a href="https://www.metservice.com/towns-cities/regions/wellington/locations/wellington">MetService Wellington</a></footer>
+
+<script>
+{
+const CITIES=[{id:'c-hutt',lat:-41.2092,lon:174.9081},{id:'c-wgtn',lat:-41.2865,lon:174.7762}];
+const COL=58,SP=92;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtH=d=>{const h=d.getHours();return h===0?'12am':h===12?'12pm':h<12?h+'am':(h-12)+'pm'};
+const DAY=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const DIRS=['N','NE','E','SE','S','SW','W','NW'];
+
+function icon(code,day){
+  const sun=day?'<circle cx="12" cy="12" r="5" fill="#f6b31b"/><g stroke="#f6b31b" stroke-width="2" stroke-linecap="round">'+[0,45,90,135,180,225,270,315].map(a=>`<line x1="12" y1="2.5" x2="12" y2="4.5" transform="rotate(${a} 12 12)"/>`).join('')+'</g>'
+    :'<path d="M15 4a8 8 0 1 0 5 13A7 7 0 0 1 15 4z" fill="#c9d6e2"/>';
+  const cloud=(x=0,y=0,c='#a9b8c6')=>`<path transform="translate(${x} ${y})" d="M7 19h11a4 4 0 0 0 0-8 6 6 0 0 0-11.5 1.5A3.3 3.3 0 0 0 7 19z" fill="${c}"/>`;
+  const drops='<g stroke="#2f8be0" stroke-width="2" stroke-linecap="round"><line x1="9" y1="20" x2="8" y2="23"/><line x1="13" y1="20" x2="12" y2="23"/><line x1="17" y1="20" x2="16" y2="23"/></g>';
+  let b;
+  if(code<=1)b=sun;
+  else if(code===2)b=`<g transform="translate(-3 -3) scale(.8)">${sun}</g>`+cloud(2,2);
+  else if(code===3)b=cloud(0,0,'#94a5b4');
+  else if(code<=48)b='<g stroke="#a9b8c6" stroke-width="2" stroke-linecap="round"><line x1="3" y1="9" x2="21" y2="9"/><line x1="5" y1="13" x2="19" y2="13"/><line x1="3" y1="17" x2="21" y2="17"/></g>';
+  else if(code<=67||(code>=80&&code<=82))b=cloud(0,-3,'#8798a8')+drops;
+  else if(code<=77||code===85||code===86)b=cloud(0,-3,'#a9b8c6')+'<g fill="#9fd0ff"><circle cx="9" cy="21" r="1.4"/><circle cx="13" cy="22" r="1.4"/><circle cx="17" cy="21" r="1.4"/></g>';
+  else b=cloud(0,-3,'#6b7c8c')+'<path d="M13 15l-3 5h3l-2 4 5-6h-3l2-3z" fill="#f6b31b"/>';
+  return `<svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true">${b}</svg>`;
+}
+const arrow=deg=>`<svg width="18" height="18" viewBox="0 0 24 24" style="transform:rotate(${deg+180}deg)" aria-hidden="true"><path d="M12 3l5 14-5-3-5 3z" fill="currentColor"/></svg>`;
+
+async function load(c){
+  const el=document.getElementById(c.id),sc=el.querySelector('.scroll');
+  const u=`https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lon}&hourly=temperature_2m,precipitation,precipitation_probability,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,is_day&current=temperature_2m,weather_code,wind_speed_10m,wind_direction_10m&timezone=Pacific%2FAuckland&forecast_hours=48&wind_speed_unit=kmh`;
+  try{
+    const r=await fetch(u);if(!r.ok)throw new Error(r.status);
+    const j=await r.json(),h=j.hourly,n=h.time.length;
+    const cur=j.current;
+    el.querySelector('.now').innerHTML=`Now <b>${Math.round(cur.temperature_2m)}°</b> · ${DIRS[Math.round(cur.wind_direction_10m/45)%8]} ${Math.round(cur.wind_speed_10m)} km/h`;
+    const T=h.temperature_2m,mx=Math.max(...T),mn=Math.min(...T),rg=Math.max(mx-mn,4);
+    const ys=T.map(t=>14+(1-(t-mn)/rg)*(SP-34));
+    let cols='';
+    for(let i=0;i<n;i++){
+      const d=new Date(h.time[i]),hr=d.getHours(),newDay=hr===0||i===0;
+      const p=h.precipitation[i]||0,pp=h.precipitation_probability[i];
+      cols+=`<div class="col${newDay&&i?' day':''}">
+        <div class="t">${newDay?esc(DAY[d.getDay()]+' '+(i===0?fmtH(d):d.getDate())):esc(fmtH(d))}</div>
+        <div class="ic">${icon(h.weather_code[i],h.is_day[i])}</div>
+        <div class="sp"></div>
+        <div class="rb"><i style="height:${Math.min(p/4,1)*100}%"></i></div>
+        <div class="mm">${p>=0.1?esc(p.toFixed(1)):''}</div>
+        <div class="pp">${pp!=null?esc(pp)+'%':''}</div>
+        <div class="wd">${arrow(h.wind_direction_10m[i])}</div>
+        <div class="ws">${esc(Math.round(h.wind_speed_10m[i]))}</div>
+        <div class="wg">${esc(Math.round(h.wind_gusts_10m[i]))}</div></div>`;
+    }
+    const W=n*COL,top=50;
+    const pts=ys.map((y,i)=>[i*COL+COL/2,y]);
+    const path=pts.map((p,i)=>(i?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)).join('');
+    const lab=pts.map((p,i)=>i%2===0||T[i]===mx||T[i]===mn?`<text x="${p[0]}" y="${p[1]-7}" text-anchor="middle" font-size="12" font-weight="600" fill="currentColor">${Math.round(T[i])}°</text>`:'').join('');
+    sc.innerHTML=`<div class="track" style="width:${W}px"><svg width="${W}" height="${top+SP}" style="top:0"><g transform="translate(0 ${top})"><path d="${path} L${W-COL/2} ${SP} L${COL/2} ${SP}Z" fill="#e8572a" opacity=".12"/><path d="${path}" fill="none" stroke="#e8572a" stroke-width="2.5" stroke-linejoin="round"/>${pts.map(p=>`<circle cx="${p[0]}" cy="${p[1]}" r="2.5" fill="#e8572a"/>`).join('')}${lab}</g></svg><div class="cols">${cols}</div></div>`;
+    return j;
+  }catch(e){sc.innerHTML=`<div class="err">Couldn't load the forecast (${esc(e.message)}). Check your connection and reload.</div>`}
+}
+
+Promise.all(CITIES.map(load)).then(()=>{
+  document.getElementById('upd').textContent='Updated '+new Date().toLocaleString('en-NZ',{weekday:'short',hour:'numeric',minute:'2-digit'})+' · swipe sideways through each hour';
+});
+
+// Sync scrolling between the two sliders
+let lock=false;
+const scs=()=>[...document.querySelectorAll('#c-hutt .scroll,#c-wgtn .scroll')];
+scs().forEach(s=>s.addEventListener('scroll',()=>{
+  if(lock||!document.getElementById('sync').checked)return;
+  lock=true;scs().forEach(o=>{if(o!==s){o.style.scrollBehavior='auto';o.scrollLeft=s.scrollLeft;o.style.scrollBehavior=''}});
+  requestAnimationFrame(()=>lock=false);
+},{passive:true}));
+
+// MetVUW maps
+const img=document.getElementById('map'),rng=document.getElementById('rng'),stepsEl=document.getElementById('steps');
+const STEPS=[6,12,18,24,30,36,42,48];let run=null,idx=0,timer=null;
+const pad=n=>String(n).padStart(2,'0');
+const runId=d=>d.getUTCFullYear()+pad(d.getUTCMonth()+1)+pad(d.getUTCDate())+pad(d.getUTCHours());
+const url=(id,s,thumb)=>`https://www.metvuw.com/forecast/${id}/rain-nzni-${thumb?'thumb-':''}${id}-${String(s).padStart(3,'0')}.gif`;
+const probe=src=>new Promise(res=>{const i=new Image();i.onload=()=>res(true);i.onerror=()=>res(false);i.src=src});
+let thumbs=false;
+async function findRun(){
+  const now=new Date(),b=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate(),now.getUTCHours()>=12?12:0));
+  for(let k=0;k<4;k++){
+    const d=new Date(b.getTime()-k*12*3600e3),id=runId(d);
+    if(await probe(url(id,6,false)))return{id,d,thumb:false};
+    if(await probe(url(id,6,true)))return{id,d,thumb:true};
+  }
+  return null;
+}
+function label(i){const t=new Date(run.d.getTime()+STEPS[i]*3600e3);return DAY[t.getDay()]+' '+fmtH(t)}
+function show(i){
+  idx=(i+STEPS.length)%STEPS.length;
+  img.src=url(run.id,STEPS[idx],thumbs);img.alt='North Island rain forecast, '+label(idx);
+  rng.value=idx;
+  stepsEl.querySelectorAll('button').forEach((b,j)=>b.setAttribute('aria-pressed',j===idx));
+  STEPS.forEach((s,j)=>{if(j!==idx){new Image().src=url(run.id,s,thumbs)}});
+}
+img.onerror=()=>{if(!thumbs&&run){thumbs=true;show(idx)}};
+findRun().then(r=>{
+  if(!r){document.getElementById('run').textContent='Maps unavailable right now';return}
+  run=r;thumbs=r.thumb;
+  document.getElementById('run').textContent='Model run '+r.d.toLocaleString('en-NZ',{weekday:'short',hour:'numeric',day:'numeric',month:'short'});
+  stepsEl.innerHTML=STEPS.map((s,i)=>`<button aria-pressed="false" data-i="${i}">${esc(label(i))}<br><small>+${s}h</small></button>`).join('');
+  stepsEl.onclick=e=>{const b=e.target.closest('button');if(b)show(+b.dataset.i)};
+  show(0);
+});
+rng.oninput=()=>show(+rng.value);
+document.getElementById('prev').onclick=()=>show(idx-1);
+document.getElementById('next').onclick=()=>show(idx+1);
+const play=document.getElementById('play');
+play.onclick=()=>{if(timer){clearInterval(timer);timer=null;play.textContent='▶ Play'}else{timer=setInterval(()=>show(idx+1),900);play.textContent='❚❚ Pause'}};
+document.addEventListener('keydown',e=>{if(!run)return;if(e.key==='ArrowLeft')show(idx-1);if(e.key==='ArrowRight')show(idx+1)});
+}
+</script>
+</body>
+</html>
